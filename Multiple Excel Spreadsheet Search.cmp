@@ -1,0 +1,30 @@
+[Main]
+Type=1
+Src=Multiple Excel Spreadsheet Search.wbt
+Targ=C:\Users\alex\Dropbox\WinBatch\daily tracker manager\Multiple Excel Spreadsheet Search.exe
+Icon=
+CmpVersion=5
+[Options]
+TechWebPage=
+UACManifestSelection=asInvoker
+UACManifestUI=false
+CodeSign=0
+CodeSignDetails=~~
+RunHidden=0
+LargeExtractDest=0
+PreventAutoExtract=1
+[Version Info]
+Comments=List building fixed! Added macro enabled Excel workbook extension! Added skip and timer for save dialog wait, fixed breaking when save dialog does not show. Improved save dialog behavior. Added Balanced mode, renamed normal search to tedious mode. Added descriptions for each mode. Compact terms display.
+CompanyName=Alex Schroedsen
+FileDescription=Multiple Excel Spreadsheet Search
+FileVersion=1.0
+InternalName=Multiple Excel Spreadsheet Search.exe
+LegalCopyright=
+LegalTrademarks=
+OriginalFilename=Multiple Excel Spreadsheet Search.exe
+ProductName=Multiple Excel Spreadsheet Search
+ProductVersion=1.0
+[Other Files]
+Count=0
+[Extenders]
+Count=0

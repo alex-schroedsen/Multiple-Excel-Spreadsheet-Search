@@ -1,0 +1,638 @@
+self=intcontrol(1004, 0, 0, 0, 0)         ; Get fully qualified name of the current WB program
+path=strCat(itemRemove(-1,self,"\"),"\");Path of the currently running program ending with backslash
+temp=environment("TEMP");TEMP environment variable as defined in SET within CMD
+appdata=environment("APPDATA");APPDATA environment variable as defined in SET within CMD
+
+;The following two blocks of code ensure that the paths defined are existing and have their last character as a backslash
+
+if dirExist(temp) != @TRUE THEN IF message("Critical environment problem",strCat(path,@CRLF@CRLF,"Temporary directory printed above does not exist."))
+if strSub(temp,-1,1) != "\" then temp=strCat(temp,"\");ensures that the last character of %TEMP% is always a backslash
+
+if dirExist(appdata) != @TRUE THEN IF message("Critical environment problem",strCat(appdata,@CRLF@CRLF,"Application Data directory printed above does not exist."))
+if strSub(appdata,-1,1) != "\" then appdata=strCat(appdata,"\");ensures that the last character of %APPDATA% is always a backslash
+
+;Extraction of extenders will fail in non-compiled state so make sure they're in the %TEMP% folder and attached when program is compiled.
+
+#DefineSubRoutine AddExtenderEx(param1) ;Assumes that TEMP is defined as the computers TEMP directory and PATH is the current dir of the running program.
+Select fileExist(strCat(path,param1))
+   case @FALSE
+     extractAttachedFile(param1,strCat(temp,param1));Extracts file search extender dll to %TEMP% if not exist
+	  AddExtender(strCat(temp,param1))         ; Installs file search WIL extender dll from %TEMP%.
+	  drop(param1) ;deallocates the param1 variable
+	  RETURN temp
+     break
+   case @TRUE
+     AddExtender(strCat(path,param1))         ; Installs file search WIL extender dll from %path%.
+	  drop(param1) ;deallocates the param1 variable
+	  RETURN path
+     break
+EndSelect
+   #EndSubRoutine
+
+#DefineSubRoutine buildListFromRange(minVal,maxVal) ;not used yet
+
+numList=""
+For   counter = minVal to maxVal
+   numList=itemInsert(counter,counter,numList,@TAB)
+Next
+drop(minVal,maxVal,counter)
+     RETURN numList
+
+   #EndSubRoutine
+
+
+#DefineSubRoutine newXLSList();Assumes that xlsListConfigFile is defined as path to file.
+
+	xlsNewListName=askLine("Multiple Excel Spreadsheet Search - New XLS List Name","Type a name for a new XLS list below.","New XLS List",0)
+	xlsExistingLists=iniItemizePvt("",xlsListConfigFile)
+	if itemLocate(xlsNewListName,xlsExistingLists,@TAB) != 0 then if message("Multiple Excel Spreadsheet Search - New XLS List Name",strCat(xlsNewListName," already exists as a list.")) then return @FALSE
+	iniWritePvt(xlsNewListName,"","",xlsListConfigFile)
+	iniDeletePvt(xlsNewListName,"",xlsListConfigFile);Cleans out an empty key with an empty value that would cause errors down the road.
+	xlsExistingLists=iniItemizePvt("",xlsListConfigFile)
+	if itemLocate(xlsNewListName,xlsExistingLists,@TAB) == 0 then if message("Multiple Excel Spreadsheet Search - Create XLS List Failed",strCat("Creation of XLS list ",xlsNewListName," has failed. Is the file ",xlsListConfigFile," set to read only? Please try again after investigation.")) then RETURN @FALSE
+drop(xlsNewListName,xlsExistingLists)
+	RETURN @TRUE
+
+   #EndSubRoutine
+
+
+#DefineSubRoutine xlsCreateListConfig(xlsListConfigFile)
+	  if fileExist(xlsListConfigFile) != @FALSE then RETURN xlsListConfigFile
+	  configDir=itemRemove(-1,xlsListConfigFile,"\")
+;	  xlsListConfigFileName=itemExtract(-1,xlsListConfigFile,"\");Might be unnecessary.
+     if dirExist(configDir) == @FALSE then if dirMake(configDir) != @TRUE THEN IF message("Critical Error - Creating Settings",strCat("Could not create settings directory at ",configDir,@CRLF,@CRLF,"Program will now exit.")) THEN EXIT
+	  iniWritePvt("exampleList","1",strCat(path,"example.xls"),xlsListConfigFile)
+	  if fileExist(xlsListConfigFile) == @FALSE then RETURN @FALSE
+	  RETURN xlsListConfigFile
+
+   #EndSubRoutine
+
+#DefineSubRoutine messCreateConfig(messConfigFile)
+	  if fileExist(messConfigFile) != @FALSE then RETURN messConfigFile
+	  configDir=itemRemove(-1,messConfigFile,"\")
+;	  xlsListConfigFileName=itemExtract(-1,xlsListConfigFile,"\");Might be unnecessary.
+     if dirExist(configDir) == @FALSE then if dirMake(configDir) != @TRUE THEN IF message("Critical Error - Creating Settings",strCat("Could not create settings directory at ",configDir,@CRLF,@CRLF,"Program will now exit.")) THEN EXIT
+	  iniWritePvt("messConfig","lastPath",path,messConfigFile)
+	  if fileExist(messConfigFile) == @FALSE then RETURN @FALSE
+	  RETURN messConfigFile
+
+   #EndSubRoutine
+
+
+#DefineSubRoutine deleteXLSList()
+
+     if fileExist(xlsListConfigFile) == @FALSE then if message("Multiple Excel Spreadsheet Search - Config File Error",strCat("Config file ",xlsListConfigFile," does not exist, therefore no XLS lists exist to be deleted.")) then return @FALSE
+	  xlsListSections=iniItemizePvt("",xlsListConfigFile)
+	  if xlsListSections == "(NONE)" then if message("Multiple Excel Spreadsheet Search - No Lists Exist","No XLS list exists to be deleted.") then RETURN @FALSE
+	  buttonNames("DELETE","Cancel")
+	  xlsListDeleteSection=askItemList("Multiple Excel Spreadsheet Search - Delete XLS List",xlsListSections,@TAB, @sorted, @single,@TRUE)
+	  buttonNames("Ok","Cancel")
+ 
+	  Switch askYesNo("Multiple Excel Spreadsheet Search - Delete XLS List Confirmation",strCat("Are you sure you intend to delete XLS list titled ",xlsListDeleteSection,"?"))
+	     case @YES
+	       iniDeletePvt(xlsListDeleteSection,@WHOLESECTION,xlsListConfigFile)
+			 xlsListSections=iniItemizePvt("",xlsListConfigFile)
+			 if itemLocate(xlsListDeleteSection,xlsListSections,@TAB) != 0 then if message("Multiple Excel Spreadsheet Search - Delete XLS List Failed",strCat("Deletion of XLS list ",xlsListDeleteSection," has failed. Is the file ",xlsListConfigFile," set to read only? Please try again after investigation.")) then RETURN @FALSE
+			 drop(xlsListSections,xlsListDeleteSection)
+			 RETURN @TRUE
+	       break
+	     case @NO
+	       message("Multiple Excel Spreadsheet Search - Delete XLS List Cancelled",strCat("Deletion of XLS list titled ",xlsListDeleteSection, " has been cancelled."))
+			 drop(xlsListSections,xlsListDeleteSection)
+			 RETURN @FALSE
+	       break
+	  EndSwitch
+   #EndSubRoutine
+
+#DefineSubRoutine xlsListAddEntry(xlsListToModify)
+	  xlsFilesAdd=askFileName("Multiple Excel Spreadsheet Search",path,"XLS, XLSX, XLSM Files|*.xls;*.xlsx;*.xlsm","",2)
+	  xlsFilesAddCount=itemCount(xlsFilesAdd,@TAB)
+     xlsListItems=iniItemizePvt(xlsListToModify,xlsListConfigFile)
+	  xlsListItemCount=itemCount(xlsListItems,@TAB)
+;	  message("test",xlsListItems)
+;	  message("test",strReplace(xlsFilesAdd,@TAB,"{TAB}"))
+
+	  xlsListItemValues=""
+	  For   xlsListItemIndex = 1 to xlsListItemCount
+			if xlsListItems == "(NONE)" then break
+			xlsListItemName=itemExtract(xlsListItemIndex,xlsListItems,@TAB)
+			xlsListItemValue=iniReadPvt(xlsListToModify,xlsListItemName,"{INIREADPVT DEFAULT VALUE}",xlsListConfigFile)
+			if xlsListItemValue == "{INIREADPVT DEFAULT VALUE}" then if message("Multiple Excel Spreadsheet Search - Error",strCat("Failed to read INI file """,xlsListConfigFile,""" key """,xlsListItemName,""" while loading a list of values in section """,xlsListToModify,""" program will now EXIT. This also occurs when a empty key or key with an empty value is present, in that case the value will read ""(NONE)"".")) THEN EXIT
+			xlsListItemValues=itemInsert(xlsListItemValue,-1,xlsListItemValues,@TAB)
+	  Next
+;	  message("test",strReplace(xlsListItemValues,@TAB,"{TAB}"))
+
+	  For   xlsFilesAddIndex = 1 to xlsFilesAddCount
+			xlsListItems=iniItemizePvt(xlsListToModify,xlsListConfigFile)
+			entryName=xlsFilesAddIndex
+			while itemLocate(entryName,xlsListItems,@TAB) != 0
+			entryName=entryName+1
+			EndWhile
+			xlsFileAdd=itemExtract(xlsFilesAddIndex,xlsFilesAdd,@TAB)
+			if itemLocate(xlsFileAdd,xlsListItemValues,@TAB) != 0 then next
+;			message("test",strCat(xlsFilesAddIndex,@CRLF,xlsListToModify,@CRLF,entryName,@CRLF,xlsFileAdd,@CRLF,xlsListConfigFile))
+			iniWritePvt(xlsListToModify,entryName,xlsFileAdd,xlsListConfigFile)
+			if iniReadPvt(xlsListToModify,entryName,"{INIREADPVT DEFAULT VALUE}",xlsListConfigFile) != xlsFileAdd then message("Multiple Excel Spreadsheet Search - Error",strCat("Failed to write value ",xlsFileAdd," to INI file ",xlsListConfigFile," continuing to parse additional selected files."))
+	  Next
+drop(xlsFilesAdd,xlsFilesAddCount,xlsListItems,xlsListItemCount,xlsListItemValues,xlsListItemIndex,xlsListItemName,xlsListItemValue,xlsListItemValues,xlsFilesAddIndex,entryName,xlsFileAdd)
+RETURN
+
+   #EndSubRoutine
+
+#DefineSubRoutine xlsListDeleteEntry(xlsListToModify)
+
+	xlsListItems=iniItemizePvt(xlsListToModify,xlsListConfigFile)
+	xlsListItemCount=itemCount(xlsListItems,@TAB)
+
+	xlsListItemValues=""
+	For   xlsListItemIndex = 1 to xlsListItemCount
+		if xlsListItems == "(NONE)" then break
+		xlsListItemName=itemExtract(xlsListItemIndex,xlsListItems,@TAB)
+		xlsListItemValue=iniReadPvt(xlsListToModify,xlsListItemName,"{INIREADPVT DEFAULT VALUE}",xlsListConfigFile)
+		if xlsListItemValue == "{INIREADPVT DEFAULT VALUE}" then if message("Multiple Excel Spreadsheet Search - Error",strCat("Failed to read INI file """,xlsListConfigFile,""" key """,xlsListItemName,""" while loading a list of values in section """,xlsListToModify,""" program will now EXIT. This also occurs when a empty key or key with an empty value is present, in that case the value will read ""(NONE)"".")) THEN EXIT
+		xlsListItemValues=itemInsert(xlsListItemValue,-1,xlsListItemValues,@TAB)
+	Next
+
+	xlsListDeleteValues=askItemList(strCat("Multiple Excel Spreadsheet Search - Delete Entries in ",xlsListToModify),xlsListItemValues,@TAB,@sorted,@extended,@TRUE)
+	xlsListDeleteValuesCount=itemCount(xlsListDeleteValues,@TAB)
+
+	For   xlsListDeleteValuesIndex = 1 to xlsListDeleteValuesCount
+		xlsListDeleteValue=itemExtract(xlsListDeleteValuesIndex,xlsListDeleteValues,@TAB)
+		xlsListDeleteValueIndex=itemLocate(xlsListDeleteValue,xlsListItemValues,@TAB)
+		if xlsListDeleteValueIndex == 0 then if message("Multiple Excel Spreadsheet Search - Error",strCat("Failed to find value """,xlsListDeleteValue,""" from delete list in list """,xlsListToModify,""". Continuing to parse additional selected entries if applicable.")) then next
+		xlsListItemDelete=itemExtract(xlsListDeleteValueIndex,xlsListItems,@TAB)
+		iniDeletePvt(xlsListToModify,xlsListItemDelete,xlsListConfigFile)
+		isDeleted=iniReadPvt(xlsListToModify,xlsListItemDelete,"{INIREADPVT DEFAULT VALUE}",xlsListConfigFile)
+		if isDeleted != "{INIREADPVT DEFAULT VALUE}" then if message("Multiple Excel Spreadsheet Search - Error",strCat("Failed to delete value """,xlsListDeleteValue,""" from list """,xlsListToModify,""". Continuing to parse additional selected entries if applicable.")) then next
+	Next
+drop(xlsListItems,xlsListItemCount,xlsListItemValues,xlsListItemIndex,xlsListItemName,xlsListItemValue,xlsListDeleteValues,xlsListDeleteValuesCount,xlsListDeleteValuesIndex,xlsListDeleteValue,xlsListDeleteValueIndex,xlsListItemDelete,isDeleted)
+RETURN @TRUE
+
+   #EndSubRoutine
+
+#DefineSubRoutine xlsListGetValues(xlsListToModify)
+
+xlsListItems=iniItemizePvt(xlsListToModify,xlsListConfigFile)
+xlsListItemCount=itemCount(xlsListItems,@TAB)
+
+xlsListItemValues=""
+	For   xlsListItemIndex = 1 to xlsListItemCount
+		if xlsListItems == "(NONE)" then break
+		xlsListItemName=itemExtract(xlsListItemIndex,xlsListItems,@TAB)
+		xlsListItemValue=iniReadPvt(xlsListToModify,xlsListItemName,"{INIREADPVT DEFAULT VALUE}",xlsListConfigFile)
+		if xlsListItemValue == "{INIREADPVT DEFAULT VALUE}" then if message("Multiple Excel Spreadsheet Search - Error",strCat("Failed to read INI file """,xlsListConfigFile,""" key """,xlsListItemName,""" while loading a list of values in section """,xlsListToModify,""" program will now EXIT. This also occurs when a empty key or key with an empty value is present, in that case the value will read ""(NONE)"".")) THEN EXIT
+		xlsListItemValues=itemInsert(xlsListItemValue,-1,xlsListItemValues,@TAB)
+  Next
+drop(xlsListItems,xlsListItemCount,xlsListItemIndex,xlsListItemName,xlsListItemValue)
+  RETURN xlsListItemValues
+
+   #EndSubRoutine
+
+#DefineSubRoutine columnRangeDialog(minVal,maxVal)
+:retryColumnRange
+numList=""
+For   counter = minVal to maxVal
+   numList=itemInsert(counter,counter,numList,@TAB)
+Next
+
+dlVariable1=numList
+dlVariable2=numList
+
+MyDialogFormat=`WWWDLGED,6.2`
+
+MyDialogCaption=`M.E.S.S. Column range`
+MyDialogX=500
+MyDialogY=500
+MyDialogWidth=106
+MyDialogHeight=048
+MyDialogNumControls=006
+MyDialogProcedure=`DEFAULT`
+MyDialogFont=`DEFAULT`
+MyDialogTextColor=`DEFAULT`
+MyDialogBackground=`DEFAULT,DEFAULT`
+MyDialogConfig=0
+
+MyDialog001=`015,027,036,012,PUSHBUTTON,"PushButton_OK",DEFAULT,"OK",1,10,@csDefButton,DEFAULT,DEFAULT,DEFAULT`
+MyDialog002=`061,027,036,012,PUSHBUTTON,"PushButton_Cancel",DEFAULT,"Cancel",0,20,DEFAULT,DEFAULT,DEFAULT,DEFAULT`
+MyDialog003=`015,009,036,024,DROPLISTBOX,"DropListBox_1",dlVariable1,DEFAULT,DEFAULT,30,DEFAULT,DEFAULT,DEFAULT,DEFAULT`
+MyDialog004=`061,009,036,024,DROPLISTBOX,"DropListBox_2",dlVariable2,DEFAULT,DEFAULT,40,DEFAULT,DEFAULT,DEFAULT,DEFAULT`
+MyDialog005=`001,011,014,012,STATICTEXT,"StaticText_1",DEFAULT,"From",DEFAULT,50,DEFAULT,DEFAULT,DEFAULT,DEFAULT`
+MyDialog006=`053,011,012,012,STATICTEXT,"StaticText_2",DEFAULT,"To",DEFAULT,60,DEFAULT,DEFAULT,DEFAULT,DEFAULT`
+
+ButtonPushed=Dialog("MyDialog")
+
+if dlVariable1 > dlVariable2 || dlVariable1 < minVal || dlVariable2 > maxVal || dlVariable2 == "" || dlVariable1 == "" || isInt(dlVariable1) == @NO || isInt(dlVariable2) == @NO then if message("M.E.S.S. Error",strCat("""From"" value cannot be greater than ""To"" value.",@CRLF,"""From"" value cannot be less than ",minVal,".",@CRLF,"""To"" value cannot be greater than ",maxVal,".",@CRLF,"Both values must be integers and neither can be empty.")) then goto retryColumnRange
+drop(minVal,maxVal,numList,counter)
+     RETURN strCat(dlVariable1,@TAB,dlVariable2)
+
+   #EndSubRoutine
+
+#DefineSubRoutine terminateALL(exeName)
+	  askYesNo("M.E.S.S. Termination",strCat("Terminate all instances of ",exeName,"?"))
+;     While strCnt(tListProc(),itemExtract(-1,self,"\"),0,-1,0) != 0
+		  terminateApp(exeName,3,1) ;all instances of this exe file for this session.
+	  EndWhile
+	  message("M.E.S.S. Termination",strCat("Terminated all instances of ",exeName,"."))
+     RETURN 
+
+   #EndSubRoutine
+
+#definefunction GetSpaceState(buf) ;returns @TRUE if shift is pressed, returns @FALSE if shift is not pressed.
+   sDLLName = StrCat(DirWindows(1), "user32.dll")
+   DLLCall(sDLLName, long:"GetKeyboardState", lpbinary:buf)
+   BinaryEodSet(buf, 256)
+   shiftStatus=binarypeek(buf,32)
+	if shiftStatus > 50 then return @TRUE
+	if shiftStatus < 50 then return @FALSE
+#endfunction
+
+
+messConfigFile=messCreateConfig(strCat(appdata,"MESS\messGeneralConfig.ini"))
+xlsListConfigFile=xlsCreateListConfig(strCat(appdata,"MESS\messXLSLists.ini"))
+
+;AddExtenderEx("wsrch34i.dll")
+;AddExtenderEx("wsrch34i.dll")
+;AddExtenderEx("wwprc44i.dll")
+
+
+;if fileExist(strCat(temp,"wsrch34i.dll")) == @FALSE THEN extractAttachedFile("wsrch34i.dll",strCat(temp,"wsrch34i.dll"));Extracts file search extender dll to %TEMP% if not exist
+;AddExtender(strCat(temp,"wsrch34i.dll"))         ; Installs file search WIL extender dll from %TEMP%.
+
+;if fileExist(strCat(temp,"wwprc44i.dll")) == @FALSE THEN extractAttachedFile("wwprc44i.dll",strCat(temp,"wwprc44i.dll"));Extracts process extender dll to %TEMP% if not exist
+;AddExtender(strCat(temp,"wwprc44i.dll"))         ; Installs process WIL extender dll from %TEMP%.
+
+;if strCnt(tListProc(),itemExtract(-1,self,"\"),1,-1,0) > 1 THEN if message("Already running",strCat(self,@CRLF@CRLF,"Is already running, multiple copies are not allowed to run concurrently.")) then exit;checks to see if the program is running another instance, then displays a message and terminates upon "OK" 
+
+mainMenu=strCat("Main Menu",@TAB,"<About this Software>",@TAB,"<Manage XLS Lists>",@TAB,"<Run Tedious Term Search>",@TAB,"<Run Balanced Term Search>",@TAB,"<Run Quiet Term Search>",@TAB,"<Exit>")
+xlsListMenu=strCat("XLS List Menu",@TAB,"<Add XLS List>",@TAB,"<Modify/View XLS List>",@TAB,"<Delete XLS List>")
+xlsListModify="Modify XLS List"
+termSearchMenu=strCat("Term Search Menu",@TAB,"")
+
+
+goto menu
+:cancel
+if isDefined(log) == @TRUE then log=strCat(log,@CRLF,"[",TimeYmdHms(),"]Search terminated [CANCEL pressed] by user request.")
+drop(list,xlsListEditing,quiet,balanced,columnRange,found)
+:menu
+
+IntControl(72, 1, 0, 1, 0) ;This IntControl lets you specify what should happen when the next Cancel event occurs in the script. Sends cancelled items back to root menu.
+buttonNames("Ok","Cancel")
+boxShut()
+
+if isDefined(list) == @NO THEN list=mainMenu
+if isDefined(log) == @YES then if askYesNo("Multiple Excel Spreadsheet Search - Save log?","Would you like to save a log of the previous session's searches?") == @YES then if filePut(askFileName("Multiple Excel Spreadsheet Search - Save log",path,"log files|*.log",strCat("MESS_LOG_",strClean(searchStartTime,":","_",@FALSE,1),".log"),0),log) == 0 THEN if message("Multiple Excel Spreadsheet Search - Save log FAILED","Contents of log have been pasted to the clipboard.") then clipPut(log)
+if isDefined(log) == @YES then drop(log)
+
+Switch @TRUE ;@TRUE guarantees operation of the switch statement
+   case list == mainMenu
+	  break
+   case list == xlsListMenu
+;		if selection != "<View List Contents>" then break
+;		xlsListSections=iniItemizePvt("",xlsListConfigFile)
+;		if xlsListSections == "(NONE)" then if message("Multiple Excel Spreadsheet Search - No List to View","No list exists to be Viewed.") then list=xlsListMenu
+;		if xlsListSections != "(NONE)" then xlsListToModify=askItemList("Multiple Excel Spreadsheet Search - Select List to View",xlsListSections,@TAB, @sorted, @single,@TRUE)
+;		if isDefined(xlsListToModify) == @TRUE then list=strCat("View List ",xlsListToModify,@TAB,xlsListGetValues(xlsListToModify))
+     break
+   case list == xlsListModify
+		if isDefined(xlsListEditing) == @TRUE then break
+		xlsListSections=iniItemizePvt("",xlsListConfigFile)
+		if xlsListSections == "(NONE)" then if message("Multiple Excel Spreadsheet Search - No List to Modify","No list exists to be Modified.") then list=xlsListMenu
+		if xlsListSections != "(NONE)" then xlsListToModify=askItemList("Multiple Excel Spreadsheet Search - Select List to Modify",xlsListSections,@TAB, @sorted, @single,@TRUE)
+		if isDefined(xlsListToModify) == @TRUE then xlsListModify=strCat("Modify XLS List ",xlsListToModify,@TAB,"<Add XLS>",@TAB,"<Remove XLS>",@TAB,"<View List Contents>")
+		list=xlsListModify
+		xlsListEditing=@TRUE
+     break
+   case list == termSearchMenu
+	  goto showtime
+     break
+EndSwitch
+
+
+title=strCat("Multiple Excel Spreadsheet Search - ",itemExtract(1, list,@TAB)) ;Grabs the first entry  of the list as the title for the dialog.
+itemList=itemRemove(1, list,@TAB) ;Remove the title from the list variable.
+selection=AskItemList(title, itemList,@TAB, @unsorted, @single,@TRUE)         ; Allows the user to choose an item from a list box.
+
+Switch @TRUE ;@TRUE guarantees operation of the switch statement
+   case list == mainMenu
+     if selection == "<About this Software>" then message("About",strCat("Multiple Excel Spreadsheet Search",@CRLF,@CRLF,"Written by Alex Schroedsen.",@CRLF,@CRLF,"Tedious Mode checks to update the column range with every worksheet in every file. Tedious Mode also allows the user to view/edit each found entry in Excel.",@CRLF,@CRLF,"Balanced Mode reuses the same column range for every worksheet in every file. Balanced Mode also allows the user to view/edit each found entry in Excel.",@CRLF,@CRLF,"Quiet Mode allows no user intervention during the search. Quiet Mode reuses the same column range for every worksheet in every file and does not allow viewing/editing of found entries.",@CRLF,@CRLF,"All modes allow for saving of the log. Quiet Mode was designed specifically for generating logs without user intervention during the search."))
+	  if selection == "<Manage XLS Lists>" then list=xlsListMenu
+	  if selection == "<Run Quiet Term Search>" then quiet=@TRUE
+	  if selection == "<Run Balanced Term Search>" then balanced=@TRUE
+	  if selection == "<Run Quiet Term Search>" || selection == "<Run Balanced Term Search>" || selection == "<Run Tedious Term Search>" then list=termSearchMenu
+     if selection == "<Manage Search Column Presets>" then list=columnPresetMenu
+     if selection == "<Exit>" then exit
+	  break
+   case list == xlsListMenu
+     if selection == "<Add XLS List>" then newXLSList()
+     if selection == "<Modify/View XLS List>" then list=xlsListModify
+     if selection == "<Delete XLS List>" then deleteXLSList()
+;	  if selection == "<View List Contents>" then list=strCat("View List ",xlsListToModify,@TAB,xlsListGetValues(xlsListToModify))
+     break
+   case list == xlsListModify
+     if selection == "<Add XLS>" then xlsListAddEntry(xlsListToModify)
+     if selection == "<Remove XLS>" then xlsListDeleteEntry(xlsListToModify)
+	  if selection == "<View List Contents>" then list=strCat("View List ",xlsListToModify,@TAB,xlsListGetValues(xlsListToModify))
+     break
+   case list == termSearchMenu
+;     if selection == "" then
+;     if selection == "" then
+     break
+EndSwitch
+
+goto menu
+exit
+
+
+
+:showtime
+searchterms=AskTextBox("Multiple Excel Spreadsheet Search","Type search terms below, one per line.","",1, 0)         ; Prompts the user for multiple lines of input.
+searchStartTime=TimeYmdHms()         ; Returns current date/time in the datetime format.
+searchTermsCompactDisplay=strReplace(searchterms,@CRLF,""", """)
+log=strCat("[",searchStartTime,"]Search initiated. Search terms:",@CRLF,"""",searchTermsCompactDisplay,"""")
+searchterms=strReplace(searchterms,@CRLF,@CR)
+
+boxOpen("Multiple Excel Spreadsheet Search","Initializing...")
+
+;       Start excel here
+excelxls = objectopen("Excel.Application")
+excelxls.visible = @false
+rptxls = excelxls.workbooks
+
+xlsList=askItemList("M.E.S.S. - Select XLS List",iniItemizePvt("",xlsListConfigFile),@TAB, @unsorted, @single, @TRUE )
+xlsFiles=xlsListGetValues(xlsList)
+
+For   xlsFileIndex = 1 to itemCount(xlsFiles,@TAB)
+	;       specify the workbook to look thru...
+	excelfile = itemExtract(xlsFileIndex,xlsFiles,@TAB)
+	if fileExist(excelfile) == @FALSE then log=strCat(log,@CRLF,"[",TimeYmdHms(),"]WARNING: ",excelfile," does not exist. Continuing to next file.")
+	if fileExist(excelfile) == @FALSE then if message("M.E.S.S. - File not found",strCat(excelfile," does not exist. Continuing to next file.")) then Next
+	rptxls.open (excelfile)
+	
+	awb = excelxls.activeworkbook
+	awbws = awb.worksheets
+	
+	if isDefined(found) == @FALSE then found = 0
+	for x = 1 to awbws.count
+	     currws = awb.worksheets(x)
+	     currwsname = currws.name
+;	     message("Worksheet", currwsname)
+		  activeRowsCount=currws.rows.CurrentRegion.rows.count
+		  activeColumnsCount=currws.columns.CurrentRegion.columns.count
+		  if isDefined(quiet) == @TRUE || isDefined(balanced) == @TRUE then if isDefined(columnRange) == @FALSE then if askYesNo("M.E.S.S. Custom column range", "Would you like to specify a column range to search in all worksheets in all spreadsheets during the quiet search? This will break if the column range does not exist in all spreadsheets.") == @YES then columnRange=columnRangeDialog(1,activeColumnsCount)
+		  if isDefined(quiet) == @FALSE && isDefined(balanced) == @FALSE then if isDefined(columnRange) == @TRUE then if askYesNo("M.E.S.S. Custom column range", strCat("Would you like to specify a NEW column range to search? (Currently column ",itemExtract(1,columnRange,@TAB)," through ",itemExtract(2,columnRange,@TAB),")",@CRLF,@CRLF,"In worksheet: ",currwsname,"",@CRLF,@CRLF,"In file ",excelfile)) == @YES then columnRange=columnRangeDialog(1,activeColumnsCount)
+		  if isDefined(quiet) == @FALSE && isDefined(balanced) == @FALSE then if isDefined(columnRange) == @FALSE then if askYesNo("M.E.S.S. Custom column range", strCat("Would you like to specify a column range to search?",@CRLF,@CRLF,"In worksheet: ",currwsname,"",@CRLF,@CRLF,"In file ",excelfile)) == @YES then columnRange=columnRangeDialog(1,activeColumnsCount)
+;		  message("Columns to be searched",columnRange)
+		  if isDefined(columnRange) == @TRUE THEN minColumn=itemExtract(1,columnRange,@TAB)
+		  if isDefined(columnRange) == @TRUE THEN maxColumn=itemExtract(2,columnRange,@TAB)
+		  if isDefined(columnRange) == @FALSE THEN minColumn=1
+		  if isDefined(columnRange) == @FALSE THEN maxColumn=activeColumnsCount
+;		  message("lowercorner",strcat("Active rows: ",activeRowsCount,@CRLF,"Active Columns: ",activeColumnsCount))
+;		  on the current worksheet, look thru all cells in the active range of rows and columns...
+	     for column = minColumn to maxColumn
+				For   row = 1 to activeRowsCount
+					actSheet = excelxls.activesheet
+					thecell = actSheet.Cells(row,column)
+					if strSub(row,strLen(row),1) == 0 then boxText(strCat("Searching for: """,searchTermsCompactDisplay,"""",@CRLF,@CRLF,"In file: ",excelfile,@CRLF,"On worksheet: ",currws.name,@CRLF,"In row: ",row,@CRLF,"In column: ",column,@CRLF,"Items found: ",found))
+					For   term = 1 to itemCount(searchterms,@CR)
+						if strIndexNC(thecell.value,itemExtract(term,searchterms,@CR),1, @Fwdscan) != 0
+							found=found+1
+							report=strCat("Search term """,itemExtract(term,searchterms,@CR),""" found in string """,thecell.value,"""!",@CRLF,@CRLF,"In file: ",excelfile,@CRLF,"In worksheet: ",currws.name,@CRLF,"In row: ",row,@CRLF,"In column: ",column,@CRLF,"Items found: ",found)
+							if isDefined(quiet) == @FALSE || isDefined(balanced) == @TRUE then viewEntry=askYesNo("Multiple Excel Spreadsheet Search - Search term found",strCat(report,@CRLF,@CRLF,"Would you like to view this entry in Excel?"))
+							if isDefined(quiet) == @TRUE then viewEntry=@NO
+							Switch viewEntry 
+							   case @YES
+							     thecell.select
+							     excelxls.visible = @true
+							     currws = awb.worksheets(x)
+							     currwsname = currws.name
+							     break
+							   case @NO
+							     break
+							EndSwitch
+							log=strCat(log,@CRLF,"[",TimeYmdHms(),"]",@CRLF,report)
+							if isDefined(quiet) == @FALSE || isDefined(balanced) == @TRUE then continueSearch=askYesNo("Multiple Excel Spreadsheet Search - Continue Searching","Continue Searching?")
+							if isDefined(quiet) == @TRUE then continueSearch=@YES
+							Switch continueSearch
+							   case @YES
+							     break
+							   case @NO
+								  excelxls.quit
+								  objectclose(excelxls)
+								  log=strCat(log,@CRLF,"[",TimeYmdHms(),"]Search terminated [NO pressed] by user request.")
+								  drop(list,quiet,balanced,columnRange,found)
+							     goto menu
+							     break
+							EndSwitch
+						endIf
+					Next
+				Next
+		next
+	next
+	savedStatus=awb.Saved
+	excelxls.quit
+	Switch savedStatus
+		case 0
+		For   timer = 1 to 60
+			boxText(strCat("Waiting ",61-timer," seconds for Microsoft Excel ""save changes"" dialog to appear.",@CRLF,"Hold SPACE key to skip."))
+			if winExist("Microsoft Excel") == @TRUE then break
+			if WaitForKeyEx("{SPACE}",1) == @TRUE then break
+		Next
+		boxText(strCat("!!!DECIDE WHETHER OR NOT TO SAVE CHANGES TO THE CURRENT DOCUMENT!!!",@CRLF,@CRLF,excelfile))
+		if winExist("Microsoft Excel") == @TRUE then winActivate("Microsoft Excel")
+		if winExist("Microsoft Excel") == @TRUE then if isDefined(quiet) == @TRUE then sendKeysTo("Microsoft Excel","n",0)
+		if winExist("Microsoft Excel") == @TRUE then if isDefined(quiet) == @FALSE then winWaitClose(WinIdGet("Microsoft Excel"),-1) ;winid was necessary because other excel windows may remain open after the active and intended window is closed.
+	     break
+	   case 1
+	     ;statements
+	     break
+	EndSwitch
+Next
+
+objectclose(excelxls)
+message("Multiple Excel Spreadsheet Search - Search complete",strCat("Completed searching for """,searchTermsCompactDisplay,"""."))
+drop(list,quiet,balanced,columnRange,found, timer)
+goto menu
+
+;;;;;;;;;;UNUSED BEYOND THIS POINT
+cXls = strCat(path,"01 January 2018 (rev B).xlsx")
+
+DB             = ObjectCreate("Excel.Application")
+DB.Visible     = @TRUE
+DB.UserControl = @TRUE
+
+oAPP           = DB.Workbooks
+
+oAPP.Open(cXls)
+wscount=DB.worksheets.count
+
+message("worksheet count",wscount)
+
+ro=DB.ActiveWorkbook.ReadOnly
+message("read only test",ro)
+
+oWS    = DB.Worksheets(1)
+oWS.Activate
+
+
+For i=1 to 8
+  oCell  = oWS.Cells(i,1)
+  cType  = oCell.Value
+  oCell  = oWS.Cells(i,2)
+  cValue = oCell.Value
+  message(cType,cValue)
+Next
+
+;DB.ActiveWorkbook.Find (What, After, LookIn, LookAt, SearchOrder, SearchDirection, MatchCase, MatchByte, SearchFormat)
+result=oWS.Worksheets(1).Find("593081",A1,xlValues,xlWhole,xlByRows,xlNext,False,False,SearchFormat)
+message("test",strCat("oWS.Worksheets(1).Find(""593081"",A1,xlValues,xlWhole,xlByRows,xlNext,False,False,SearchFormat)",@CRLF,@CRLF,"Returned:",result))
+
+oWS = 0
+oAPP.Close()
+oAPP = 0
+DB = 0
+
+exit
+
+;KEYBOARD DETECTION CODE BELOW
+#definefunction GetKeyboardState(buf)
+   sDLLName = StrCat(DirWindows(1), "user32.dll")
+   DLLCall(sDLLName, long:"GetKeyboardState", lpbinary:buf)
+   BinaryEodSet(buf, 256) 
+   return buf
+#endfunction
+
+;==============================
+;start
+;==============================
+
+boxopen("","Press any key.")
+
+buf1 = binaryalloc(256)
+buf2 = binaryalloc(256)
+
+before = GetKeyboardState(buf1)
+after  = GetKeyboardState(buf2)
+while BinaryCompare(before, 0, after, 0, 256)==@true
+   after = GetKeyboardState(buf2)
+endwhile
+gosub get_the_key
+
+binaryfree(buf1)
+binaryfree(buf2)
+
+;==============================
+exit
+;==============================
+
+
+:get_the_key
+key = ""
+for count = 0 to 255
+   x=binarypeek(buf2,count)
+   if x<>0 && x<>1 then break
+next
+
+select count
+      case 9  
+         key = "Tab"
+         break
+      case 13 
+         key = "Enter"
+         break
+      case 16 
+         key = "Shift"
+         break
+      case 17 
+         key = "Ctrl"
+         break
+      case 18 
+         key = "Alt"
+         break
+      case 20 
+         key = "CapsLock"
+         break
+      case 27 
+         key = "Escape"
+         break
+      case 32 
+         key = "Space"
+         break
+      case 33
+         key = "PgUp"
+         break
+      case 34
+         key = "PgDn"
+         break
+      case 35
+         key = "End"
+         break
+      case 36
+         key = "Home"
+         break
+      case 37
+         key = "Left arrow"
+         break
+      case 38
+         key = "Up arrow"
+         break
+      case 39
+         key = "Right arrow"
+         break
+      case 40
+         key = "Down arrow"
+         break
+      case 45
+         key = "Insert"
+         break
+      case 46
+         key = "Delete"
+         break
+      case 187
+         key = "="
+         break
+      case 189
+         key = "-"
+         break
+      
+      case 112 
+         key = "F1"
+         break
+      case 113 
+         key = "F2"
+         break
+      case 114 
+         key = "F3"
+         break
+      case 115 
+         key = "F4"
+         break
+      case 116 
+         key = "F5"
+         break
+      case 117 
+         key = "F6"
+         break
+      case 118 
+         key = "F7"
+         break
+      case 119 
+         key = "F8"
+         break
+      case 120 
+         key = "F9"
+         break
+      case 121 
+         key = "F10"
+         break
+      case 122 
+         key = "F11"
+         break
+      case 123 
+         key = "F12"
+         break
+endselect
+         
+if key == "" then key = num2char(count)
+message(count, key)
+
+return
